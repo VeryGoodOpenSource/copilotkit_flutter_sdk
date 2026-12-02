@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
@@ -7,6 +8,7 @@ import 'package:copilotkit/copilotkit.dart';
 import 'package:copilotkit_flutter/src/a2ui/models/a2ui_operations.dart';
 import 'package:copilotkit_flutter/src/a2ui/models/a2ui_surface_entry.dart';
 import 'package:copilotkit_flutter/src/a2ui/models/a2ui_surface_error.dart';
+import 'package:copilotkit_flutter/src/a2ui/models/a2ui_surface_status.dart';
 
 /// The A2UI surfaces of one agent's thread, built from the agent's
 /// `a2ui-surface` activities with one `MessageProcessor`.
@@ -30,6 +32,21 @@ import 'package:copilotkit_flutter/src/a2ui/models/a2ui_surface_error.dart';
 ///   [errors] and leaves the other surfaces alone. One that is not an
 ///   [A2uiError], like a [FormatException] from an app catalog's schema,
 ///   goes as an [A2uiValidationError] whose cause it is.
+/// - A batch of components is checked before it applies: its components'
+///   schemas, that each type is one the catalog declares, duplicate ids and
+///   cycles. A batch that fails leaves the surface as it was.
+///
+/// [statuses] says where each surface is: building, retrying or failed
+/// while the activity holds a pre-paint `status` and no operations, ready
+/// once painted, and rejected when its operations failed before anything
+/// painted. A surface whose later operations fail keeps its last tree and is
+/// ready but stale until operations apply again.
+///
+/// [errors] gets each error once: the [A2uiError]s that rejected operations,
+/// and the errors a surface raises while it renders, like a failed data
+/// write or an invalid action. The processor also reports the errors it
+/// throws to its surfaces; those reports are dropped. The registry gives the
+/// processor no outbound listener, which would carry the same reports again.
 ///
 /// The surfaces are rebuilt from scratch when the agent moves to another
 /// thread (empty until the new thread's history arrives), and when an
@@ -58,6 +75,19 @@ class A2uiSurfaceRegistry {
   final _surfaceChanges =
       StreamController<Map<String, A2uiSurfaceEntry>>.broadcast();
   final _errors = StreamController<A2uiSurfaceError>.broadcast();
+  final _statusChanges =
+      StreamController<Map<String, A2uiSurfaceStatus>>.broadcast();
+
+  /// The checks a batch of components passes before it applies.
+  ///
+  /// The checks that span messages are off, so a surface can arrive across
+  /// several of them, but a component type the catalog doesn't declare is
+  /// rejected instead of rendering nothing.
+  static const _validation = ValidationConfig(
+    allowOrphanComponents: true,
+    allowDanglingReferences: true,
+    allowMissingRoot: true,
+  );
 
   /// The thread whose activities were applied, or `null` before the first.
   String? _threadId;
@@ -82,7 +112,23 @@ class A2uiSurfaceRegistry {
   /// The activity being applied and its turn, while one is.
   ({String messageId, int turn})? _applying;
 
+  /// The status of each surface by surface id, or by activity id while the
+  /// surface id is unknown.
+  final _statuses = <String, A2uiSurfaceStatus>{};
+
+  /// Whether the processor is processing operations.
+  ///
+  /// The only error it reports while it does is the one it throws, which is
+  /// reported where it is caught.
+  bool _processing = false;
+
+  /// The messages of the errors the processor threw, which a surface reports
+  /// again a microtask later, so that they are reported once.
+  final _echoes = <String>[];
+
   Map<String, A2uiSurfaceEntry> _surfaces = const {};
+
+  Map<String, A2uiSurfaceStatus> _publishedStatuses = const {};
 
   /// The live surfaces of the thread, by surface id, in creation order.
   Map<String, A2uiSurfaceEntry> get surfaces => _surfaces;
@@ -94,9 +140,38 @@ class A2uiSurfaceRegistry {
   /// [SurfaceModel] notifies its widgets itself.
   Stream<Map<String, A2uiSurfaceEntry>> get stream => _surfaceChanges.stream;
 
-  /// The errors raised while applying operations, from the moment of
-  /// listening.
+  /// The status of each surface of the thread, by surface id, or by the id
+  /// of its activity message while the activity holds no surface id yet.
+  ///
+  /// A surface that is painted is [A2uiSurfaceReady]. Before that, its
+  /// activity's pre-paint status is kept under the activity's id, and moves
+  /// to the surface id once the activity's operations name it.
+  Map<String, A2uiSurfaceStatus> get statuses => _publishedStatuses;
+
+  /// Every new [statuses], when one changes, from the moment of listening.
+  Stream<Map<String, A2uiSurfaceStatus>> get statusChanges =>
+      _statusChanges.stream;
+
+  /// The errors of every surface, from the moment of listening: operations
+  /// the registry rejected, and the errors the surfaces raised while they
+  /// rendered.
+  ///
+  /// Each is reported once, and logged with `dart:developer`'s `log`.
   Stream<A2uiSurfaceError> get errors => _errors.stream;
+
+  /// The [errors] of the surface [surfaceId], from the moment of listening.
+  Stream<A2uiSurfaceError> errorsOf(String surfaceId) =>
+      errors.where((error) => error.surfaceId == surfaceId);
+
+  /// The keys of [surfaces] and [statuses] the activity [messageId] shows,
+  /// in order: the surfaces it created, then the ones it is building, or
+  /// failed to build or to create.
+  List<String> idsShownAt(String messageId) => List.unmodifiable([
+    for (final entry in _surfaces.values)
+      if (entry.ownerMessageId == messageId) entry.surfaceId,
+    for (final MapEntry(:key, :value) in _publishedStatuses.entries)
+      if (value.messageId == messageId && !_surfaces.containsKey(key)) key,
+  ]);
 
   /// Whether [close] has been called.
   bool get isClosed => _surfaceChanges.isClosed;
@@ -106,8 +181,10 @@ class A2uiSurfaceRegistry {
     if (isClosed) return;
     _reset();
     _surfaces = const {};
+    _publishedStatuses = const {};
     await _subscription.cancel();
     await _surfaceChanges.close();
+    await _statusChanges.close();
     await _errors.close();
   }
 
@@ -146,6 +223,14 @@ class A2uiSurfaceRegistry {
   /// surface.
   void _apply(ActivityMessage activity, int turn) {
     final operations = A2uiOperations.fromActivity(activity);
+    if (operations.envelopes.isEmpty &&
+        activity.content.containsKey(A2uiSurfaceStatus.contentKey)) {
+      _applyStatus(
+        A2uiSurfaceStatus.fromJson(activity.content, messageId: activity.id),
+      );
+    } else {
+      _statuses.remove(activity.id);
+    }
     final previous = _applied.remove(activity.id);
     final added = A2uiOperations(
       (previous == null ? null : operations.envelopesAfter(previous)) ??
@@ -155,22 +240,66 @@ class A2uiSurfaceRegistry {
     for (final surfaceId in operations.surfaceIds) {
       final key = (activity.id, surfaceId);
       final json = operations.forSurface(surfaceId).canonicalJson;
-      if (_appliedJson[key] == json) continue;
+      if (_appliedJson[key] == json) {
+        _settle(activity.id, surfaceId);
+        continue;
+      }
       _appliedJson.remove(key);
       _applying = (messageId: activity.id, turn: turn);
-      if (_applySurface(activity.id, surfaceId, added.forSurface(surfaceId))) {
+      final error = _applySurface(
+        activity.id,
+        surfaceId,
+        added.forSurface(surfaceId),
+      );
+      if (error == null) {
         _appliedJson[key] = json;
       } else {
         appliedAll = false;
       }
+      _settle(activity.id, surfaceId, error: error);
       _applying = null;
     }
     if (appliedAll) _applied[activity.id] = operations;
   }
 
-  /// Applies [operations] to the surface [surfaceId], and returns whether
-  /// they all applied.
-  bool _applySurface(
+  /// Keeps the pre-paint [status] of its activity, or marks the surfaces the
+  /// activity painted before as stale.
+  void _applyStatus(A2uiSurfaceStatus status) {
+    final painted = [
+      for (final MapEntry(:key, :value) in _placements.entries)
+        if (value.ownerId == status.messageId) key,
+    ];
+    if (painted.isEmpty) {
+      _statuses[status.messageId] = status;
+      return;
+    }
+    for (final surfaceId in painted) {
+      _statuses[surfaceId] = A2uiSurfaceReady(
+        messageId: status.messageId,
+        isStale: true,
+      );
+    }
+  }
+
+  /// Sets the status of the surface [surfaceId] after the operations of
+  /// [messageId] applied to it, or failed with [error].
+  void _settle(String messageId, String? surfaceId, {A2uiError? error}) {
+    final key = surfaceId ?? messageId;
+    if (surfaceId != null && _processor?.model.getSurface(surfaceId) != null) {
+      _statuses[key] = A2uiSurfaceReady(
+        messageId: messageId,
+        isStale: error != null,
+      );
+    } else if (error != null) {
+      _statuses[key] = A2uiSurfaceRejected(messageId: messageId, cause: error);
+    } else {
+      _statuses.remove(key);
+    }
+  }
+
+  /// Applies [operations] to the surface [surfaceId], and returns the error
+  /// that rejected them, or `null` when they all applied.
+  A2uiError? _applySurface(
     String messageId,
     String? surfaceId,
     A2uiOperations operations,
@@ -179,6 +308,8 @@ class A2uiSurfaceRegistry {
     final existing = surfaceId == null
         ? null
         : processor.model.getSurface(surfaceId);
+    _processing = true;
+    A2uiError? rejected;
     try {
       if (existing == null) {
         processor.processMessages(operations.envelopes);
@@ -196,22 +327,29 @@ class A2uiSurfaceRegistry {
     } on Object catch (error, stackTrace) {
       // The operations are the agent's: whatever they make the processor
       // throw is reported, not left to escape from the agent's stream.
-      final a2uiError = switch (error) {
+      rejected = switch (error) {
         A2uiError() => error,
         _ => A2uiValidationError(
           'The operations could not be applied: $error',
           cause: error,
         ),
       };
-      final surfaceError = A2uiSurfaceError(
-        messageId: messageId,
-        error: a2uiError,
-        surfaceId: a2uiError.surfaceId ?? surfaceId,
-        stackTrace: stackTrace,
+      _report(
+        A2uiSurfaceError(
+          messageId: messageId,
+          error: rejected,
+          surfaceId: rejected.surfaceId ?? surfaceId,
+          stackTrace: stackTrace,
+        ),
       );
-      _onError?.call(surfaceError);
-      _errors.add(surfaceError);
-      return false;
+    } finally {
+      _processing = false;
+    }
+    if (rejected != null) {
+      final message = rejected.message;
+      _echoes.add(message);
+      scheduleMicrotask(() => _echoes.remove(message));
+      return rejected;
     }
     if (_placements[surfaceId] case final placement?) {
       _placements[surfaceId!] = (
@@ -220,13 +358,47 @@ class A2uiSurfaceRegistry {
         turn: _applying!.turn,
       );
     }
-    return true;
+    return null;
+  }
+
+  /// Reports an error a surface raised, unless it is the processor's report
+  /// of an error it threw: the processor reports those to the surface group
+  /// while it processes, or to the surface a microtask later.
+  void _onRendererError(A2uiRendererError error) {
+    if (isClosed || _processing || _echoes.remove(error.message)) return;
+    final surfaceId = error.surfaceId;
+    _report(
+      A2uiSurfaceError(
+        error: A2uiError(
+          error.message,
+          code: error.code,
+          cause: error,
+          surfaceId: surfaceId,
+        ),
+        surfaceId: surfaceId == null || surfaceId.isEmpty ? null : surfaceId,
+      ),
+    );
+  }
+
+  void _report(A2uiSurfaceError error) {
+    developer.log(
+      'A2UI error on surface ${error.surfaceId} '
+      'of activity ${error.messageId}',
+      name: 'copilotkit',
+      level: 900, // WARNING
+      error: error.error,
+      stackTrace: error.stackTrace,
+    );
+    _onError?.call(error);
+    _errors.add(error);
   }
 
   MessageProcessor<ComponentImplementation> _createProcessor() {
     final processor = MessageProcessor<ComponentImplementation>(
       catalogs: _catalogs,
+      validationConfig: _validation,
     );
+    processor.model.onError.subscribe(_onRendererError);
     processor.model.onSurfaceCreated.subscribe((surface) {
       final (:messageId, :turn) = _applying!;
       _placements[surface.id] = (
@@ -247,6 +419,8 @@ class A2uiSurfaceRegistry {
     _applied.clear();
     _appliedJson.clear();
     _placements.clear();
+    _statuses.clear();
+    _echoes.clear();
   }
 
   void _publish() {
@@ -263,13 +437,20 @@ class A2uiSurfaceRegistry {
             isSuperseded: latestTurns.any((turn) => turn > placement.turn),
           ),
     });
-    if (const MapEquality<String, A2uiSurfaceEntry>().equals(
+    if (!const MapEquality<String, A2uiSurfaceEntry>().equals(
       surfaces,
       _surfaces,
     )) {
-      return;
+      _surfaces = surfaces;
+      _surfaceChanges.add(surfaces);
     }
-    _surfaces = surfaces;
-    _surfaceChanges.add(surfaces);
+    final statuses = Map<String, A2uiSurfaceStatus>.unmodifiable(_statuses);
+    if (!const MapEquality<String, A2uiSurfaceStatus>().equals(
+      statuses,
+      _publishedStatuses,
+    )) {
+      _publishedStatuses = statuses;
+      _statusChanges.add(statuses);
+    }
   }
 }
