@@ -2,12 +2,9 @@
 // streams, so the app can render it token by token (state rendering).
 import { randomUUID } from "node:crypto";
 import { EventType, type BaseEvent } from "@ag-ui/core";
-import {
-  BuiltInAgent,
-  convertMessagesToVercelAISDKMessages,
-  resolveModel,
-} from "@copilotkit/runtime/v2";
-import { streamText } from "ai";
+import { BuiltInAgent } from "@copilotkit/runtime/agent";
+import { convertMessagesToVercelAISDKMessages } from "@copilotkit/runtime/agent/ai-sdk";
+import { streamText, type LanguageModel } from "ai";
 
 /** What the agent says in the chat once the document is written. */
 export const doneReply = "I updated the document.";
@@ -16,7 +13,8 @@ export const doneReply = "I updated the document.";
 export function documentPrompt(document: string): string {
   return (
     "You write and edit a document with the user. Reply with the complete " +
-    "new document only: no preamble, no notes, no code fences. Keep what the " +
+    "new document only: no preamble, no notes, no code fences. The <document> " +
+    "tags mark the input only. Omit those tags from your response. Keep what the " +
     "user did not ask to change, and use blank lines between paragraphs.\n\n" +
     `The current document is:\n<document>\n${document}\n</document>`
   );
@@ -98,14 +96,14 @@ export async function* documentEvents(
  * A text stream is used instead of a tool's arguments because not every
  * provider streams tool arguments (Gemini sends them in one piece).
  */
-export function documentAgent(model: string): BuiltInAgent {
+export function documentAgent(model: LanguageModel): BuiltInAgent {
   return new BuiltInAgent({
     type: "custom",
     factory: (ctx): AsyncIterable<BaseEvent> => {
       const base = stateOf(ctx.input.state);
       const current = typeof base.document === "string" ? base.document : "";
       const result = streamText({
-        model: resolveModel(model),
+        model,
         system: documentPrompt(current),
         messages: convertMessagesToVercelAISDKMessages(
           withoutDoneReplies(ctx.input.messages),
