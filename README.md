@@ -50,7 +50,7 @@ Install these tools before you start.
 
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or later.
 - Xcode for iOS, Android Studio (Android SDK) for Android, or both.
-- Node.js 20 or later, for the local Copilot Runtime.
+- Node.js 20.19.3+ (20.x) or 22.13.0+, for the local Copilot Runtime.
 - An API key for a supported model provider: OpenAI (the default), Google
   Gemini, Anthropic, or MiniMax.
 
