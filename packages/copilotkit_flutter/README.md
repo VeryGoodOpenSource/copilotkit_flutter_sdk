@@ -52,6 +52,23 @@ CopilotAgentScope.of(context).setSharedState(
 );
 ```
 
+`AgentStateListener` reacts to a change instead of building from it: it calls
+its `listener` once each time the selected part changes, for example to show
+the error of a failed run.
+
+```dart
+AgentStateListener<Object?>(
+  selector: (state) => state.error,
+  listener: (context, error) {
+    if (error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$error')),
+    );
+  },
+  child: const DocumentPanel(),
+)
+```
+
 The agent's conversation is rebuilt when the runtime sends a
 `MESSAGES_SNAPSHOT`, tool calls included, so tool calls that only exist in a
 snapshot (a loaded history) render through `ToolCallWidget` like live ones.
