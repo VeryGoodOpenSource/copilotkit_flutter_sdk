@@ -288,7 +288,11 @@ with its features in `lib/` instead of `lib/src/`:
 
 The rules in this document and in [`CONVENTIONS.md`](CONVENTIONS.md) hold
 in the code today, and no CI check enforces the layering, so each change
-keeps them by design and each review checks them.
+keeps them by design and each review checks them. CI checks two bloc rules
+with `bloc lint`: no bloc imports Flutter, and no bloc has a public method
+(see [Blocs](CONVENTIONS.md#blocs)). Its rules for public fields and file
+names don't detect blocs declared with a primary constructor, so they stay
+off.
 
 Before you change code:
 
