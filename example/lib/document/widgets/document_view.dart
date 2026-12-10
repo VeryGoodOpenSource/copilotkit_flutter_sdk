@@ -7,7 +7,7 @@ import 'package:uuid/uuid.dart';
 
 /// The Document screen: the [DocumentPanel] and a field that asks the
 /// `document` agent of the nearest `CopilotAgentScope` to write or change
-/// it.
+/// it. A failed run shows a snackbar.
 class const DocumentView({final Uuid _uuid = const Uuid(), super.key})
     extends StatefulWidget {
   @override
@@ -37,43 +37,57 @@ class _DocumentViewState extends State<DocumentView> {
     _controller.clear();
   }
 
+  void _showError(BuildContext context, Object? error) {
+    if (error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        key: Key('document_error'),
+        content: Text('Something went wrong. Try again.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Document')),
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Expanded(child: DocumentPanel()),
-            AgentStateBuilder<bool>(
-              selector: (state) => state.isRunning,
-              builder: (context, isRunning) => Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('document_prompt'),
-                        controller: _controller,
-                        enabled: !isRunning,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _send(),
-                        decoration: const InputDecoration(
-                          hintText: 'Ask the writer, e.g. "Write a haiku"',
+    return AgentStateListener<Object?>(
+      selector: (state) => state.error,
+      listener: _showError,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Document')),
+        body: SafeArea(
+          child: Column(
+            children: [
+              const Expanded(child: DocumentPanel()),
+              AgentStateBuilder<bool>(
+                selector: (state) => state.isRunning,
+                builder: (context, isRunning) => Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const Key('document_prompt'),
+                          controller: _controller,
+                          enabled: !isRunning,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _send(),
+                          decoration: const InputDecoration(
+                            hintText: 'Ask the writer, e.g. "Write a haiku"',
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      key: const Key('document_send'),
-                      tooltip: 'Send',
-                      icon: const Icon(Icons.send),
-                      onPressed: isRunning ? null : _send,
-                    ),
-                  ],
+                      IconButton(
+                        key: const Key('document_send'),
+                        tooltip: 'Send',
+                        icon: const Icon(Icons.send),
+                        onPressed: isRunning ? null : _send,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

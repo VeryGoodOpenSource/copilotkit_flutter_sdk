@@ -14,11 +14,13 @@ class _MockCopilotAgent extends Mock implements CopilotAgent;
 
 class _MockUuid extends Mock implements Uuid;
 
-CopilotAgentState _state({bool isRunning = false}) => CopilotAgentState(
-  agentId: DocumentPage.agentId,
-  threadId: 't',
-  isRunning: isRunning,
-);
+CopilotAgentState _state({bool isRunning = false, Object? error}) =>
+    CopilotAgentState(
+      agentId: DocumentPage.agentId,
+      threadId: 't',
+      isRunning: isRunning,
+      error: error,
+    );
 
 void main() {
   setUpAll(() => registerFallbackValue(const UserMessage(id: '', content: '')));
@@ -113,6 +115,31 @@ void main() {
       );
       expect(field.enabled, isFalse);
       expect(send.onPressed, isNull);
+    });
+
+    testWidgets('shows a snackbar when a run fails', (tester) async {
+      await pump(tester);
+
+      final error = Exception('boom');
+      states
+        ..add(_state(error: error))
+        ..add(_state(isRunning: true, error: error));
+      await tester.pump();
+
+      expect(find.byKey(const Key('document_error')), findsOneWidget);
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+    });
+
+    testWidgets('shows no snackbar when a run clears the error', (
+      tester,
+    ) async {
+      when(() => agent.state).thenReturn(_state(error: Exception('boom')));
+      await pump(tester);
+
+      states.add(_state(isRunning: true));
+      await tester.pump();
+
+      expect(find.byKey(const Key('document_error')), findsNothing);
     });
 
     testWidgets('DocumentPage opens the document agent', (tester) async {
