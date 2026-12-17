@@ -12,6 +12,7 @@ microtasks
 multimodal
 Ollama
 overclaiming
+subosito
 subschema
 subschemas
 themable
