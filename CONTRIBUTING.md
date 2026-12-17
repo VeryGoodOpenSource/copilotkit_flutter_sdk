@@ -105,27 +105,35 @@ Run them from the repository root before you push:
    dart format --set-exit-if-changed .
    ```
 
-3. Run every package's tests. Each package needs 100% line coverage:
+3. Check the bloc rules of `copilotkit_flutter`: no bloc imports Flutter
+   or has a public method. Install the `bloc` command once with
+   `dart pub global activate bloc_tools`:
+
+   ```sh
+   (cd packages/copilotkit_flutter && bloc lint .)
+   ```
+
+4. Run every package's tests. Each package needs 100% line coverage:
 
    ```sh
    very_good test --coverage --min-coverage 100 --recursive
    ```
 
-4. Check the spelling. Add project terms to
+5. Check the spelling. Add project terms to
    `.github/.cspell/project_words.txt`:
 
    ```sh
    npx cspell --config .github/cspell.json '**/*.{md,dart,yml,yaml}'
    ```
 
-5. If you changed code that `build_runner` generates, regenerate it in
+6. If you changed code that `build_runner` generates, regenerate it in
    `packages/copilotkit` and in `example`, and commit the result:
 
    ```sh
    dart run build_runner build
    ```
 
-6. If you changed doc comments or a package README, generate the docs of
+7. If you changed doc comments or a package README, generate the docs of
    each package you touched into a temporary folder and fix every warning.
    `dart doc` exits successfully even with warnings, but CI fails unless it
    reports `Found 0 warnings and 0 errors`:
@@ -135,7 +143,7 @@ Run them from the repository root before you push:
    dart doc --validate-links -o "$(mktemp -d)" packages/copilotkit_flutter
    ```
 
-7. Regenerate the `api.txt` of each package whose `test/api_test.dart`
+8. Regenerate the `api.txt` of each package whose `test/api_test.dart`
    fails, and commit it. The file lists everything the package's library
    exports, including `@internal` members, the non-public types they name
    and the pubspec's `environment` section. So an internal change, an SDK

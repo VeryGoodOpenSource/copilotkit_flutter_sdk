@@ -8,3 +8,8 @@ analyzer:
     - macos/**
     - linux/**
 include: package:very_good_analysis/analysis_options.yaml
+
+bloc:
+  rules:
+    - avoid_flutter_imports
+    - avoid_public_bloc_methods
