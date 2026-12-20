@@ -2,22 +2,21 @@
 // ../start_runtime.sh.
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
-import {
-  BuiltInAgent,
-  CopilotKitIntelligence,
-  CopilotRuntime,
-} from "@copilotkit/runtime/v2";
-import { createCopilotNodeListener } from "@copilotkit/runtime/v2/node";
+import { CopilotKitIntelligence, CopilotKitRuntime } from "@copilotkit/runtime";
+import { BuiltInAgent } from "@copilotkit/runtime/agent";
+import { createCopilotKitNodeListener } from "@copilotkit/runtime/node";
 import { defaultUser, resolveLearningContainerId } from "./config.ts";
 import { documentAgent } from "./document_agent.ts";
+import { exampleModels } from "./models.ts";
 
 const basePath = "/api/copilotkit";
 const port = Number(process.env.PORT ?? 8200);
 const model = process.env.COPILOTKIT_MODEL ?? "openai:gpt-5-mini";
 
+const models = exampleModels(model);
 const agents = {
   default: new BuiltInAgent({
-    model,
+    model: models.chat,
     prompt:
       "You are a helpful assistant for a Flutter app. The app shows the " +
       "user a todo list, kept in the application state as " +
@@ -27,7 +26,7 @@ const agents = {
   }),
   // Writes a document into the shared state while it streams; the app's
   // Document screen renders it token by token.
-  document: documentAgent(model),
+  document: documentAgent(models.document),
 };
 
 // With CPK_INTELLIGENCE_API_KEY the runtime records threads in Intelligence
@@ -36,11 +35,13 @@ const agents = {
 // the git-ignored example/tool/.env.
 const intelligenceApiKey = process.env.CPK_INTELLIGENCE_API_KEY;
 const learningContainerId = intelligenceApiKey
-  ? resolveLearningContainerId(process.env.CPK_INTELLIGENCE_LEARNING_CONTAINER_ID)
+  ? resolveLearningContainerId(
+      process.env.CPK_INTELLIGENCE_LEARNING_CONTAINER_ID,
+    )
   : undefined;
 
 const runtime = intelligenceApiKey
-  ? new CopilotRuntime({
+  ? new CopilotKitRuntime({
       agents,
       intelligence: new CopilotKitIntelligence({
         apiKey: intelligenceApiKey,
@@ -53,7 +54,7 @@ const runtime = intelligenceApiKey
       // read the project's. Without it the /memories routes answer 404.
       memory: { access: () => ({ user: "read-write", project: "read" }) },
     })
-  : new CopilotRuntime({ agents });
+  : new CopilotKitRuntime({ agents });
 
 function lanAddresses(): string[] {
   return Object.values(networkInterfaces())
@@ -62,7 +63,7 @@ function lanAddresses(): string[] {
     .map((net) => net!.address);
 }
 
-createServer(createCopilotNodeListener({ runtime, basePath, cors: true })).listen(
+createServer(createCopilotKitNodeListener({ runtime, basePath, cors: true })).listen(
   port,
   "0.0.0.0",
   () => {

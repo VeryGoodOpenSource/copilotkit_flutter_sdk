@@ -57,7 +57,7 @@ Install these tools first:
 
 - [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or later.
 - [Very Good CLI](https://cli.vgv.dev), to run the tests of every package.
-- Node.js 20 or later, for the spell checker and the local Copilot Runtime.
+- Node.js 20.19.3+ (20.x) or 22.13.0+, for the spell checker and the local Copilot Runtime.
 
 Then fetch the dependencies of every package in the workspace:
 

@@ -7,7 +7,7 @@ CopilotKit Flutter SDK demo app.
 The app talks to a Copilot Runtime server. A local one lives in
 `tool/runtime/`.
 
-**Requirements:** Node.js 20+ and an API key for the model provider.
+**Requirements:** Node.js 20.19.3+ (20.x) or 22.13.0+ and an API key for the model provider.
 
 The model key is read from an environment variable. Set it in your shell (for
 example in `~/.zshrc`); never commit it to a file in this repo. The script

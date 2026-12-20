@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the local Copilot Runtime used by the example app.
-# Requires Node.js 20+ and the API key for the COPILOTKIT_MODEL provider
+# Requires Node.js 20.19.3+ (20.x) or 22.13.0+ and the API key for the COPILOTKIT_MODEL provider
 # (OPENAI_API_KEY for the default openai:gpt-5-mini) in the environment or in
 # example/tool/.env. Variables already set in the shell win over the file.
 set -euo pipefail

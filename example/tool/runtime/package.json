@@ -5,11 +5,19 @@
   "type": "module",
   "scripts": {
     "start": "tsx server.ts",
-    "test": "tsx --test config.test.ts document_agent.test.ts"
+    "test": "tsx --test config.test.ts document_agent.test.ts models.test.ts"
   },
   "dependencies": {
-    "@ag-ui/core": "1.0.2",
-    "@copilotkit/runtime": "^1.79.0",
+    "@ag-ui/core": "1.0.5",
+    "@ai-sdk/anthropic": "3.0.130",
+    "@ai-sdk/google": "3.0.132",
+    "@ai-sdk/google-vertex": "3.0.182",
+    "@ai-sdk/openai": "3.0.127",
+    "@copilotkit/runtime": "2.0.0-rc.69",
+    "@tanstack/ai-anthropic": "1.1.1",
+    "@tanstack/ai-gemini": "1.1.1",
+    "@tanstack/ai-openai": "1.1.1",
+    "@tanstack/ai-vertex": "1.0.1",
     "ai": "6.0.306"
   },
   "devDependencies": {
@@ -20,5 +28,8 @@
   "allowScripts": {
     "@scarf/scarf": false,
     "esbuild": false
+  },
+  "engines": {
+    "node": "^20.19.3 || >=22.13.0"
   }
 }
