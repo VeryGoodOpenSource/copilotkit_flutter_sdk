@@ -104,6 +104,7 @@ package:copilotkit_flutter/copilotkit_flutter.dart:
     toolResults (getter: Map<String, String>, internal)
     anyToolCall (method: bool Function(String), internal)
     copyWith (method: CopilotAgentState Function({Object? Function()? error, bool? isRunning, List<Message@1>? messages, SharedState? Function()? sharedState, List<ToolCallView>? toolCalls}))
+    encryptedValueSet (method: CopilotAgentState Function(ReasoningEncryptedValueSubtype, String, String), internal)
     messageAdded (method: CopilotAgentState Function(Message@1), internal)
     messagesReplaced (method: CopilotAgentState Function(List<Message@1>, {required Map<String, Object?> Function(String) parse}), internal)
     messagesWithMissing (method: List<Message@1> Function(Iterable<Message@2>), internal)
@@ -664,6 +665,7 @@ package:ack/src/schemas/schema.dart:
   ObjectSchema (referenced)
 package:ag_ui/src/events/events.dart:
   BaseEvent (referenced)
+  ReasoningEncryptedValueSubtype (referenced)
   TextMessageRole (referenced)
 package:ag_ui/src/types/message.dart:
   Message@2 (referenced)

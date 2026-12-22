@@ -276,6 +276,53 @@ class const CopilotAgentState({
     ).toolCallUpdated(toolCallId, (view) => view.completed(content));
   }
 
+  /// Returns this state with [value] as the `encryptedValue` of the tool call
+  /// or message [entityId], so the next run sends it back to the runtime.
+  ///
+  /// The runtime streams opaque reasoning data this way, like the thought
+  /// signature Gemini attaches to a function call and expects back when the
+  /// call is replayed. [subtype] says whether [entityId] names a tool call of
+  /// an assistant message or a message. An id that names neither is
+  /// ignored, as in the AG-UI client.
+  @internal
+  CopilotAgentState encryptedValueSet(
+    ag_ui.ReasoningEncryptedValueSubtype subtype,
+    String entityId,
+    String value,
+  ) {
+    final index = switch (subtype) {
+      ag_ui.ReasoningEncryptedValueSubtype.toolCall => messages.indexWhere(
+        (m) => m is AssistantMessage && m.anyToolCall(entityId),
+      ),
+      ag_ui.ReasoningEncryptedValueSubtype.message => messages.indexWhere(
+        (m) => m.id == entityId,
+      ),
+    };
+    if (index == -1) return this;
+    final message = messages[index];
+    final updated = switch (subtype) {
+      ag_ui.ReasoningEncryptedValueSubtype.toolCall =>
+        (message as AssistantMessage).toolCallReplaced(
+          _encryptedCall(
+            message.toolCalls.firstWhere((call) => call.id == entityId),
+            value,
+          ),
+        ),
+      ag_ui.ReasoningEncryptedValueSubtype.message => _encryptedMessage(
+        message,
+        value,
+      ),
+    };
+    if (updated == message) return this;
+    return copyWith(
+      messages: [
+        ...messages.sublist(0, index),
+        updated,
+        ...messages.sublist(index + 1),
+      ],
+    );
+  }
+
   /// Returns this state with every tool call in progress marked executing.
   ///
   /// Calls streamed as chunks have no end event; once the run finishes
@@ -358,3 +405,55 @@ class const CopilotAgentState({
     );
   }
 }
+
+/// [call] with [value] as its `encryptedValue`.
+ToolCall _encryptedCall(ToolCall call, String value) => ToolCall(
+  id: call.id,
+  name: call.name,
+  arguments: call.arguments,
+  encryptedValue: value,
+);
+
+/// [message] with [value] as its `encryptedValue`.
+Message _encryptedMessage(Message message, String value) => switch (message) {
+  UserMessage(:final id, :final content, :final name) => UserMessage(
+    id: id,
+    content: content,
+    name: name,
+    encryptedValue: value,
+  ),
+  AssistantMessage(:final id, :final content, :final toolCalls, :final name) =>
+    AssistantMessage(
+      id: id,
+      content: content,
+      toolCalls: toolCalls,
+      name: name,
+      encryptedValue: value,
+    ),
+  SystemMessage(:final id, :final content, :final name) => SystemMessage(
+    id: id,
+    content: content,
+    name: name,
+    encryptedValue: value,
+  ),
+  DeveloperMessage(:final id, :final content, :final name) => DeveloperMessage(
+    id: id,
+    content: content,
+    name: name,
+    encryptedValue: value,
+  ),
+  ToolMessage(:final id, :final content, :final toolCallId, :final error) =>
+    ToolMessage(
+      id: id,
+      content: content,
+      toolCallId: toolCallId,
+      error: error,
+      encryptedValue: value,
+    ),
+  // A reasoning message, the usual owner of an encrypted value, is one of
+  // these: the value goes into the JSON that is sent back.
+  UnsupportedMessage(:final id, :final data) => UnsupportedMessage(
+    id: id,
+    data: Map.unmodifiable({...data, 'encryptedValue': value}),
+  ),
+};

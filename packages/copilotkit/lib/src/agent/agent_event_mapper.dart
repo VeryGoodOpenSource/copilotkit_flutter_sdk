@@ -64,6 +64,12 @@ class const AgentEventMapper({
       ag_ui.StateSnapshotEvent(snapshot: final Map<String, Object?> json) =>
         state.sharedStateReplaced(json),
       ag_ui.StateDeltaEvent() => _applyStateDelta(state, event),
+      ag_ui.ReasoningEncryptedValueEvent(
+        :final subtype,
+        :final entityId,
+        :final encryptedValue,
+      ) =>
+        state.encryptedValueSet(subtype, entityId, encryptedValue),
       ag_ui.MessagesSnapshotEvent(:final messages) => replaceMessages(state, [
         for (final message in messages) Message.fromAgUi(message),
       ]),
