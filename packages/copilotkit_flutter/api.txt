@@ -14,6 +14,12 @@ package:copilotkit_flutter/copilotkit_flutter.dart:
     builder (getter: Widget Function(BuildContext, T))
     selector (getter: T Function(CopilotAgentState))
     createState (method: State<AgentStateBuilder<T>> Function())
+  AgentStateListener (class<T> extends StatefulWidget):
+    new (const constructor: AgentStateListener<T> Function({required Widget child, Key? key, required void Function(BuildContext, T) listener, required T Function(CopilotAgentState) selector}))
+    child (getter: Widget)
+    listener (getter: void Function(BuildContext, T))
+    selector (getter: T Function(CopilotAgentState))
+    createState (method: State<AgentStateListener<T>> Function())
   AssistantMessage (class extends Message@1, final):
     new (const constructor: AssistantMessage Function({String? content, String? encryptedValue, required String id, String? name, List<ToolCall@1> toolCalls}))
     content (getter: String?)

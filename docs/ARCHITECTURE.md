@@ -38,7 +38,7 @@ packages/copilotkit           pure Dart, no Flutter and no bloc
 packages/copilotkit_flutter   Flutter, re-exports copilotkit
   client      CopilotKit: provides the client to the widget tree, and
               starts its trajectory when `learning` is set
-  agent       CopilotAgentScope, AgentStateBuilder
+  agent       CopilotAgentScope, AgentStateBuilder, AgentStateListener
   tools       CopilotTool, CopilotHumanInTheLoop, ToolRenderer,
               ToolCallWidget
   context     CopilotContext
