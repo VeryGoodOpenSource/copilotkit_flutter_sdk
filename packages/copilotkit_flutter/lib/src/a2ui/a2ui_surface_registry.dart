@@ -26,8 +26,10 @@ import 'package:copilotkit_flutter/src/a2ui/models/a2ui_surface_error.dart';
 ///   applied for the same message and surface are skipped.
 /// - A `createSurface` for a surface that exists is dropped; one that names
 ///   another catalog is rejected with an [A2uiIntegrityError].
-/// - Each surface's operations apply on their own. An [A2uiError] goes to
-///   [errors] and leaves the other surfaces alone.
+/// - Each surface's operations apply on their own. An error goes to
+///   [errors] and leaves the other surfaces alone. One that is not an
+///   [A2uiError], like a [FormatException] from an app catalog's schema,
+///   goes as an [A2uiValidationError] whose cause it is.
 ///
 /// The surfaces are rebuilt from scratch when the agent moves to another
 /// thread (empty until the new thread's history arrives), and when an
@@ -191,11 +193,20 @@ class A2uiSurfaceRegistry {
         }
         processor.processMessages(operations.withoutCreateSurface.envelopes);
       }
-    } on A2uiError catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
+      // The operations are the agent's: whatever they make the processor
+      // throw is reported, not left to escape from the agent's stream.
+      final a2uiError = switch (error) {
+        A2uiError() => error,
+        _ => A2uiValidationError(
+          'The operations could not be applied: $error',
+          cause: error,
+        ),
+      };
       final surfaceError = A2uiSurfaceError(
         messageId: messageId,
-        error: error,
-        surfaceId: error.surfaceId ?? surfaceId,
+        error: a2uiError,
+        surfaceId: a2uiError.surfaceId ?? surfaceId,
         stackTrace: stackTrace,
       );
       _onError?.call(surfaceError);

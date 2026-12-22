@@ -1,6 +1,9 @@
 import 'package:a2ui_core/a2ui_core.dart';
+import 'package:a2ui_flutter/a2ui_flutter.dart';
+import 'package:a2ui_flutter/v0_9/basic_catalog.dart' as v0_9;
 import 'package:copilotkit_flutter/copilotkit_flutter.dart';
 import 'package:copilotkit_flutter/src/a2ui/models/a2ui_operations.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/a2ui_fixtures.dart';
@@ -401,6 +404,78 @@ void main() {
       expect(errors.single.surfaceId, isNull);
       expect(errors.single.messageId, 'broken');
       expect(registry.surfaces, isEmpty);
+    });
+
+    test('reports an error other than an A2uiError and applies the '
+        'activities after it', () async {
+      const catalogId = 'https://example.com/app/catalog.json';
+      // Not a regular expression: checking a payload against the schema
+      // throws a FormatException.
+      final badgeSchema = CatalogApi.fromJson({
+        'catalogId': catalogId,
+        'components': {
+          'Badge': {
+            'type': 'object',
+            'properties': {
+              'component': {'const': 'Badge'},
+              'id': {'type': 'string'},
+              'text': {'type': 'string', 'pattern': '('},
+            },
+          },
+        },
+      }).components['Badge']!.schema;
+      final catalog = CatalogImplementation(
+        id: catalogId,
+        components: [
+          ...v0_9.BasicComponents.all,
+          ComponentImplementation(
+            name: 'Badge',
+            schema: badgeSchema,
+            builder: (context, node, props, buildChild) => const SizedBox(),
+          ),
+        ],
+        functions: BasicCatalog.v0_9().functions.values.toList(),
+        themeSchema: v0_9.BasicComponents.api.themeSchema,
+        definitions: v0_9.BasicComponents.api.definitions,
+      );
+      final reported = <A2uiSurfaceError>[];
+      final other = A2uiSurfaceRegistry(
+        agent: agent,
+        catalogs: [catalog, ...A2uiActivityRenderer.basicCatalogs],
+        onError: reported.add,
+      );
+      addTearDown(other.close);
+      final streamed = <A2uiSurfaceError>[];
+      other.errors.listen(streamed.add);
+
+      agent.setMessages([
+        _activity('badge', [
+          {
+            'version': 'v0.9',
+            'createSurface': {'surfaceId': 'badge', 'catalogId': catalogId},
+          },
+          {
+            'version': 'v0.9',
+            'updateComponents': {
+              'surfaceId': 'badge',
+              'components': [
+                {'id': 'root', 'component': 'Badge', 'text': 'New'},
+              ],
+            },
+          },
+        ]),
+        loadA2uiActivities('activity_snapshots').last,
+      ]);
+      await pumpEventQueue();
+
+      final error = reported.single;
+      expect(error.messageId, 'badge');
+      expect(error.surfaceId, 'badge');
+      expect(error.error, isA<A2uiValidationError>());
+      expect(error.error.cause, isA<FormatException>());
+      expect(error.stackTrace, isNotNull);
+      expect(streamed, [error]);
+      expect(other.surfaces, contains('weather'));
     });
 
     test('marks a surface superseded when another changes in a later '
