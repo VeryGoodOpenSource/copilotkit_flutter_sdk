@@ -90,6 +90,28 @@ void main() {
       expect(heard, isEmpty);
     });
 
+    testWidgets('keeps a change not yet heard across a new selector', (
+      tester,
+    ) async {
+      // A parent that builds a new selector each time, and here changes
+      // the state while building, before the stream delivers the change.
+      Widget parent({required bool change}) => Builder(
+        builder: (context) {
+          if (change) {
+            client.agent('ops').setSharedState(const SharedState({'count': 1}));
+          }
+          return build(selector: (state) => state.sharedState);
+        },
+      );
+      await tester.pumpWidget(parent(change: false));
+      await tester.pumpWidget(parent(change: true));
+      await tester.pumpAndSettle();
+
+      expect(heard, [
+        const SharedState({'count': 1}),
+      ]);
+    });
+
     testWidgets('stops listening when removed', (tester) async {
       await tester.pumpWidget(build());
       await tester.pumpWidget(const SizedBox());

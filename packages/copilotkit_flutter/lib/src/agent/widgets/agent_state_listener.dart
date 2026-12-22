@@ -51,6 +51,11 @@ class const AgentStateListener<T>({
 class _AgentStateListenerState<T> extends State<AgentStateListener<T>> {
   CopilotAgent? _agent;
   StreamSubscription<CopilotAgentState>? _subscription;
+
+  // The last state the stream delivered. The agent's state can already be
+  // ahead of it, so a new selector picks from this one: a change still on
+  // its way then calls the listener.
+  late CopilotAgentState _state;
   late T _value;
 
   @override
@@ -59,7 +64,8 @@ class _AgentStateListenerState<T> extends State<AgentStateListener<T>> {
     final agent = CopilotAgentScope.of(context);
     if (agent == _agent) return;
     _agent = agent;
-    _value = widget.selector(agent.state);
+    _state = agent.state;
+    _value = widget.selector(_state);
     unawaited(_subscription?.cancel());
     _subscription = agent.stream.listen(_onState);
   }
@@ -68,11 +74,12 @@ class _AgentStateListenerState<T> extends State<AgentStateListener<T>> {
   void didUpdateWidget(AgentStateListener<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selector != oldWidget.selector) {
-      _value = widget.selector(_agent!.state);
+      _value = widget.selector(_state);
     }
   }
 
   void _onState(CopilotAgentState state) {
+    _state = state;
     final value = widget.selector(state);
     if (value == _value) return;
     _value = value;
