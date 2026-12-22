@@ -671,6 +671,60 @@ void main() {
         });
       });
 
+      test('leave the status of a surface whose operations are unchanged '
+          'when its activity changes another', () async {
+        final [lima, cusco] = loadA2uiActivities('a2ui_tool_result');
+        List<Map<String, Object?>> operationsOf(ActivityMessage activity) => [
+          for (final operation
+              in activity.content['a2ui_operations']! as List<Object?>)
+            operation! as Map<String, Object?>,
+        ];
+        final invalidUpdate = _activity('update', const [
+          {
+            'version': 'v0.9',
+            'updateComponents': {
+              'surfaceId': 'lima',
+              'components': [
+                {'id': 'root', 'component': 'Carousel'},
+              ],
+            },
+          },
+        ]);
+        agent.setMessages([
+          _activity('both', [...operationsOf(lima), ...operationsOf(cusco)]),
+          invalidUpdate,
+        ]);
+        await pumpEventQueue();
+        const staleLima = A2uiSurfaceReady(messageId: 'update', isStale: true);
+        expect(registry.statuses['lima'], staleLima);
+
+        agent.setMessages([
+          _activity('both', [
+            ...operationsOf(lima),
+            ...operationsOf(cusco).take(2),
+            const {
+              'version': 'v0.9',
+              'updateDataModel': {
+                'surfaceId': 'cusco',
+                'path': '/',
+                'value': {'city': 'Cusco, again'},
+              },
+            },
+          ]),
+          invalidUpdate,
+        ]);
+        await pumpEventQueue();
+
+        expect(
+          registry.surfaces['cusco']!.surface.dataModel.get('/city'),
+          'Cusco, again',
+        );
+        expect(registry.statuses, {
+          'lima': staleLima,
+          'cusco': const A2uiSurfaceReady(messageId: 'both'),
+        });
+      });
+
       test('key a rejection of operations that name no surface by message '
           'id', () async {
         agent.setMessages([

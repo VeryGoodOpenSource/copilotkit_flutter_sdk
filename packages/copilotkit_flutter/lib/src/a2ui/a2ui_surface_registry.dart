@@ -241,7 +241,12 @@ class A2uiSurfaceRegistry {
       final key = (activity.id, surfaceId);
       final json = operations.forSurface(surfaceId).canonicalJson;
       if (_appliedJson[key] == json) {
-        _settle(activity.id, surfaceId);
+        // Nothing applies, so the status stays: another activity may have
+        // changed the surface since, or failed to. Only a stale flag this
+        // activity's own status left clears, since it paints again.
+        if (_statuses[surfaceId]?.messageId == activity.id) {
+          _settle(activity.id, surfaceId);
+        }
         continue;
       }
       _appliedJson.remove(key);
